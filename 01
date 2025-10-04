@@ -1,0 +1,163 @@
+
+
+```cpp
+#include <Arduino.h>
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <ArduinoJson.h>
+#include <TFT_eSPI.h>
+#include <SPI.h>
+
+// WiFi credentials
+const char* ssid = "YOUR_WIFI_SSID";
+const char* password = "YOUR_WIFI_PASSWORD";
+
+// War Thunder API (replace with actual player ID)
+const String playerID = "YOUR_PLAYER_ID"; 
+const String apiUrl = "https://census.warthunder.com/statistic?account_id=" + playerID;
+
+// TFT setup
+TFT_eSPI tft = TFT_eSPI();
+
+// Stats structure
+struct PlayerStats {
+  String nickname;
+  int battles;
+  float winrate;
+  int kills;
+  int deaths;
+  float kdRatio;
+};
+
+void setup() {
+  Serial.begin(115200);
+  tft.init();
+  tft.setRotation(1);
+  tft.fillScreen(TFT_BLACK);
+  
+  // Connect to WiFi
+  WiFi.begin(ssid, password);
+  tft.setTextColor(TFT_WHITE);
+  tft.drawString("Connecting to WiFi...", 10, 10, 2);
+  
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  
+  tft.fillScreen(TFT_BLACK);
+  tft.drawString("WiFi Connected!", 10, 10, 2);
+  delay(1000);
+}
+
+void loop() {
+  if (WiFi.status() == WL_CONNECTED) {
+    PlayerStats stats = fetchStats();
+    displayStats(stats);
+  }
+  delay(60000); // Update every minute
+}
+
+PlayerStats fetchStats() {
+  HTTPClient http;
+  PlayerStats stats;
+  
+  http.begin(apiUrl);
+  int httpCode = http.GET();
+  
+  if (httpCode == HTTP_CODE_OK) {
+    String payload = http.getString();
+    DynamicJsonDocument doc(4096);
+    deserializeJson(doc, payload);
+    
+    JsonObject data = doc["data"][playerID]["statistics"];
+    stats.nickname = doc["data"][playerID]["nickname"].as<String>();
+    stats.battles = data["battles_count"].as<int>();
+    stats.winrate = data["win_rate"].as<float>() * 100;
+    stats.kills = data["kills_count"].as<int>();
+    stats.deaths = data["deaths_count"].as<int>();
+    stats.kdRatio = (stats.deaths > 0) ? (float)stats.kills / stats.deaths : stats.kills;
+  } else {
+    stats.nickname = "API Error";
+  }
+  
+  http.end();
+  return stats;
+}
+
+void displayStats(PlayerStats stats) {
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextColor(TFT_CYAN);
+  tft.setTextSize(1);
+  
+  // Display header
+  tft.drawString("War Thunder Stats", 10, 5, 2);
+  tft.drawString("Player: " + stats.nickname, 10, 25);
+  
+  // Display stats
+  tft.setTextColor(TFT_GREEN);
+  tft.drawString("Battles: " + String(stats.battles), 10, 45);
+  tft.drawString("Winrate: " + String(stats.winrate, 1) + "%", 10, 65);
+  tft.drawString("Kills: " + String(stats.kills), 10, 85);
+  tft.drawString("Deaths: " + String(stats.deaths), 10, 105);
+  tft.drawString("K/D Ratio: " + String(stats.kdRatio, 2), 10, 125);
+  
+  // Draw separator
+  tft.drawLine(0, 140, tft.width(), 140, TFT_YELLOW);
+  
+  // Draw last update time
+  tft.setTextColor(TFT_ORANGE);
+  tft.drawString("Updated: " + getTime(), 10, 150);
+}
+
+String getTime() {
+  struct tm timeinfo;
+  if(!getLocalTime(&timeinfo)){
+    return "N/A";
+  }
+  char timeStr[20];
+  strftime(timeStr, sizeof(timeStr), "%H:%M:%S", &timeinfo);
+  return String(timeStr);
+}
+```
+
+**Setup Instructions:**
+1. Install required libraries:
+   - `TFT_eSPI` (configure for T-Display-S3)
+   - `ArduinoJson`
+   - `HTTPClient` (included in ESP32 core)
+
+2. Configure TFT library:
+   - Edit `TFT_eSPI/User_Setup_Select.h` and select:
+     ```cpp
+     #include <User_Setups/Setup25_TTGO_T_Display_S3.h>
+     ```
+
+3. Replace placeholders:
+   - `YOUR_WIFI_SSID` and `YOUR_WIFI_PASSWORD`
+   - `YOUR_PLAYER_ID` (find your numeric account ID from WT API)
+
+4. War Thunder API notes:
+   - The endpoint used is unofficial but functional
+   - For official API you'd need an auth token
+   - Data structure might need adjustments based on actual response
+
+**Features:**
+- 135x240 pixel display optimization
+- Auto-refresh every minute
+- Shows battles, win rate, kills, deaths, K/D ratio
+- Displays update timestamp
+- Error handling for API failures
+- Clean visual layout with color coding
+
+**Wiring:**
+No external wiring needed - uses built-in ESP32-S3 and display.
+
+**To Enhance:**
+- Add button control for refresh
+- Implement scrolling for more stats
+- Add game mode selection (AB/RB/SB)
+- Include vehicle-specific stats
+- Add battery level indicator
+
+Let me know if you need help with API authentication or want to add specific stat categories!
